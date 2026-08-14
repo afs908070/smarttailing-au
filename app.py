@@ -182,45 +182,55 @@ METHOD_KEYS = {
     "Bioleaching": "bioleaching",
 }
 
-# Recovery per KATEGORI diagnostic leach, per metode — bukan lagi satu angka flat per
-# metode. "Accessible" = emas bebas/asosiasi sulfida labil (gampang diakses berapa pun
-# metodenya). "Locked" = terkunci sulfida resisten (pirit/arsenopirit) — ini kategori
-# yang paling menentukan kenapa Pongkor butuh pretreatment sama sekali.
-ACCESSIBLE_RATE = {"baseline": 85.0, "roasting": 90.0, "bioleaching": 88.0}
-# LOCKED_RATE dikalibrasi (bukan ditebak) supaya pada profil acuan (12% accessible,
-# sesuai karakterisasi "elektrum terkunci pirit" Pongkor) hasil akhirnya PERSIS 30/85/80
-# — lihat catatan kalibrasi di README. Nilainya sendiri (22,5% / 84,3% / 78,9%) juga
-# cocok dengan rentang literatur ore refraktori sejenis yang sudah diriset sebelumnya.
-LOCKED_RATE = {"baseline": 22.5, "roasting": 84.32, "bioleaching": 78.91}
-DEFAULT_ACCESSIBLE_FRAC = 12.0
+# Recovery per KATEGORI diagnostic leach × metode. 4 kategori (representasi ringkas dari
+# prosedur 5-tahap asli — lihat expander referensi): 3 di antaranya diisi via slider,
+# "sulfida_resisten" (pirit/arsenopirit — kategori dominan Pongkor) dihitung otomatis
+# sebagai sisanya, bukan lagi 1 slider tunggal.
+DL_CATEGORIES = ["bebas", "sulfida_sedang", "silikat"]  # 3 yang di-input user; resisten = sisa
+DL_LABELS = {
+    "bebas": "Bebas / gampang larut",
+    "sulfida_sedang": "Sulfida sedang (mis. pirotit)",
+    "silikat": "Terkunci silikat",
+    "sulfida_resisten": "Terkunci sulfida resisten (pirit/arsenopirit)",
+}
+DL_RATE = {
+    "bebas":           {"baseline": 90.0,   "roasting": 93.0,   "bioleaching": 91.0},
+    "sulfida_sedang":  {"baseline": 45.0,   "roasting": 85.0,   "bioleaching": 80.0},
+    "silikat":         {"baseline": 8.0,    "roasting": 15.0,   "bioleaching": 12.0},
+    "sulfida_resisten":{"baseline": 24.424, "roasting": 86.718, "bioleaching": 81.365},
+}
+DL_DEFAULTS = {"bebas": 8.0, "sulfida_sedang": 4.0, "silikat": 3.0}  # resisten default = 85%
 
 
-def compute_base_recovery_pct(method_key, accessible_frac_pct):
-    """Recovery dasar = rata-rata tertimbang 2 kategori diagnostic leach, BUKAN lagi
-    angka flat per metode. Ini yang bikin pilihan metode ekstraksi punya alasan
-    mekanistik: metode cuma berpengaruh besar ke fraksi yang TERKUNCI, bukan yang
-    sudah accessible."""
-    locked_frac = 100.0 - accessible_frac_pct
-    acc = ACCESSIBLE_RATE[method_key]
-    lock = LOCKED_RATE[method_key]
-    return (accessible_frac_pct * acc + locked_frac * lock) / 100.0
+def compute_base_recovery_pct(method_key, profile):
+    """profile: dict berisi bebas/sulfida_sedang/silikat (persen) — sulfida_resisten
+    dihitung otomatis sebagai 100 minus jumlah ketiganya. Recovery dasar = rata-rata
+    tertimbang ke-4 kategori. Dikalibrasi supaya pada DL_DEFAULTS, hasil totalnya PERSIS
+    30/85/80 sesuai proposal — lihat catatan kalibrasi di README/PANDUAN."""
+    resisten = 100.0 - sum(profile.values())
+    total = sum(profile[cat] * DL_RATE[cat][method_key] for cat in DL_CATEGORIES)
+    total += resisten * DL_RATE["sulfida_resisten"][method_key]
+    return total / 100.0
 
 
 def compute_recovery_pct(method, fine_fraction_pct, cyanide_kg_per_ton, residence_extra_h,
-                          accessible_frac_pct=DEFAULT_ACCESSIBLE_FRAC):
-    """Base dari profil diagnostic leach (lihat compute_base_recovery_pct), lalu
-    +modifier kecil di sekitar parameter acuan tahap sianidasi (fraksi halus 75%,
-    sianida 0,5 kg/ton, waktu tinggal +8 jam). Pada profil & parameter acuan, hasil
-    PERSIS 85% (Roasting) / 80% (Bioleaching) / 30% (baseline), sama seperti proposal.
-    Koefisien sensitivitas sianidasi di luar titik acuan tetap ILUSTRATIF, menunggu
-    data uji metalurgi riil dari mentor di fase sprint."""
+                          dl_profile=None):
+    """Base dari profil diagnostic leach 4-kategori, lalu +modifier kecil di sekitar
+    parameter acuan tahap sianidasi (fraksi halus 75%, sianida 0,5 kg/ton, waktu tinggal
+    +8 jam). Pada profil & parameter acuan, hasil PERSIS 85%/80%/30% sama seperti proposal.
+    Koefisien sensitivitas sianidasi di luar titik acuan tetap ILUSTRATIF, menunggu data
+    uji metalurgi riil dari mentor di fase sprint."""
+    if dl_profile is None:
+        dl_profile = DL_DEFAULTS
     method_key = METHOD_KEYS[method]
-    base = compute_base_recovery_pct(method_key, accessible_frac_pct)
+    base = compute_base_recovery_pct(method_key, dl_profile)
     ff_effect = (fine_fraction_pct - 75) * 0.10
     cn_effect = (cyanide_kg_per_ton - 0.5) * 4.0
     rt_effect = (residence_extra_h - 8) * 0.30
     recovery = base + ff_effect + cn_effect + rt_effect
     return float(np.clip(recovery, 0.0, 95.0))
+
+
 
 
 
@@ -413,56 +423,70 @@ with tab_recovery:
 
     st.markdown('<div class="eyebrow">Tahap 0 — Profil Diagnostic Leaching</div>', unsafe_allow_html=True)
     st.caption(
-        "Sebelum pilih metode: ini asumsi DI MANA emas/perak Pongkor terikat. Diagnostic leaching "
-        "(lihat expander referensi di bawah) menentukan fraksi mana yang mudah diakses vs terkunci "
-        "sulfida resisten — dan itu yang menentukan metode ekstraksi mana yang PAS, bukan pilihan bebas."
+        "Sebelum pilih metode: ini asumsi DI MANA emas/perak Pongkor terikat, disederhanakan jadi 4 "
+        "kategori dari prosedur diagnostic leaching 5-tahap (expander referensi di bawah — dan itu "
+        "cukup untuk demo interaktif, TAPI bukan pengganti uji lab yang sesungguhnya butuh assay "
+        "bertahap, bukan cuma slider). Kategori mana yang dominan menentukan metode ekstraksi mana yang PAS."
     )
-    dl_col1, dl_col2 = st.columns([1, 1.6])
-    with dl_col1:
-        accessible_frac = st.slider(
-            "Fraksi mudah diakses — bebas + sulfida labil (%)", 2, 40, int(DEFAULT_ACCESSIBLE_FRAC),
-            help="Default 12% konsisten dengan karakterisasi Pongkor ('elektrum terkunci pirit') — "
-                 "mayoritas diasumsikan terkunci, bukan mudah diakses. Geser untuk eksplorasi kalau "
-                 "diagnostic leaching riil nanti menunjukkan profil berbeda."
-        )
-        locked_frac = 100.0 - accessible_frac
-        st.markdown(readout("Terkunci sulfida resisten", f"{locked_frac:.0f}%", "fault"),
-                    unsafe_allow_html=True)
 
-    with dl_col2:
-        fig_dl = go.Figure()
-        fig_dl.add_trace(go.Bar(
-            y=["Profil"], x=[accessible_frac], orientation="h", marker_color=MOSS,
-            text=[f"{accessible_frac:.0f}% mudah diakses"], textposition="inside",
-            textfont=dict(family=FONT_MONO, color=PAPER, size=12), showlegend=False,
-        ))
-        fig_dl.add_trace(go.Bar(
-            y=["Profil"], x=[locked_frac], orientation="h", marker_color=FAULT,
-            text=[f"{locked_frac:.0f}% terkunci pirit/arsenopirit"], textposition="inside",
-            textfont=dict(family=FONT_MONO, color=PAPER, size=12), showlegend=False,
-        ))
-        fig_dl.update_layout(
-            barmode="stack", height=70, plot_bgcolor=STONE, paper_bgcolor=STONE,
-            margin=dict(t=6, b=6, l=6, r=6),
-            xaxis=dict(visible=False, range=[0, 100]), yaxis=dict(visible=False),
-        )
-        st.plotly_chart(fig_dl, use_container_width=True)
+    dlc1, dlc2, dlc3 = st.columns(3)
+    with dlc1:
+        dl_bebas = st.slider(DL_LABELS["bebas"], 0, 35, int(DL_DEFAULTS["bebas"]),
+                              help="Emas yang sudah lepas/gampang larut sianida langsung, di kondisi apa pun.")
+    with dlc2:
+        dl_sedang = st.slider(DL_LABELS["sulfida_sedang"], 0, 35, int(DL_DEFAULTS["sulfida_sedang"]),
+                               help="Terasosiasi sulfida yang relatif mudah dibongkar (mis. pirotit).")
+    with dlc3:
+        dl_silikat = st.slider(DL_LABELS["silikat"], 0, 25, int(DL_DEFAULTS["silikat"]),
+                                help="Terkunci silikat — roasting/bioleaching TIDAK banyak membantu di kategori ini (keduanya menyasar sulfida, bukan silikat).")
 
-        if locked_frac >= 50:
-            st.error(
-                f"🔴 **{locked_frac:.0f}% terkunci sulfida resisten → Roasting SANGAT direkomendasikan.** "
-                f"Tanpa pretreatment oksidatif, sebagian besar emas di fraksi ini praktis tidak larut sianida."
-            )
-        elif locked_frac >= 20:
-            st.warning(
-                f"🟠 **{locked_frac:.0f}% terkunci sulfida resisten → pretreatment direkomendasikan** "
-                f"untuk memaksimalkan recovery, meski dampaknya tidak se-drastis profil lebih refraktori."
-            )
-        else:
-            st.success(
-                f"🟢 **Cuma {locked_frac:.0f}% terkunci → sianidasi langsung relatif memadai**, "
-                f"pretreatment jadi opsional, bukan keharusan."
-            )
+    dl_profile = {"bebas": float(dl_bebas), "sulfida_sedang": float(dl_sedang), "silikat": float(dl_silikat)}
+    dl_resisten = 100.0 - sum(dl_profile.values())
+
+    fig_dl = go.Figure()
+    for cat, color in [("bebas", MOSS), ("sulfida_sedang", AMBER), ("sulfida_resisten", FAULT), ("silikat", SLATE_SILVER)]:
+        val = dl_resisten if cat == "sulfida_resisten" else dl_profile[cat]
+        fig_dl.add_trace(go.Bar(
+            y=["Profil"], x=[val], orientation="h", marker_color=color, name=DL_LABELS[cat],
+            text=[f"{val:.0f}%"] if val >= 4 else [""], textposition="inside",
+            textfont=dict(family=FONT_MONO, color=PAPER, size=12),
+        ))
+    fig_dl.update_layout(
+        barmode="stack", height=60, plot_bgcolor=STONE, paper_bgcolor=STONE,
+        margin=dict(t=4, b=4, l=4, r=4), showlegend=False,
+        xaxis=dict(visible=False, range=[0, 100]), yaxis=dict(visible=False),
+    )
+    st.plotly_chart(fig_dl, use_container_width=True)
+    st.markdown(
+        f'<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:0.78rem;color:{PAPER_DIM};margin-top:-8px;margin-bottom:10px;">'
+        f'<span><span style="color:{MOSS};">●</span> Bebas {dl_profile["bebas"]:.0f}%</span>'
+        f'<span><span style="color:{AMBER};">●</span> Sulfida sedang {dl_profile["sulfida_sedang"]:.0f}%</span>'
+        f'<span><span style="color:{FAULT};">●</span> Sulfida resisten {dl_resisten:.0f}%</span>'
+        f'<span><span style="color:{SLATE_SILVER};">●</span> Silikat {dl_profile["silikat"]:.0f}%</span>'
+        f'</div>', unsafe_allow_html=True,
+    )
+
+    if dl_resisten >= 50:
+        st.error(
+            f"🔴 **{dl_resisten:.0f}% terkunci sulfida resisten → Roasting SANGAT direkomendasikan.** "
+            f"Tanpa pretreatment oksidatif, sebagian besar emas di fraksi ini praktis tidak larut sianida."
+        )
+    elif dl_resisten >= 20:
+        st.warning(
+            f"🟠 **{dl_resisten:.0f}% terkunci sulfida resisten → pretreatment direkomendasikan** "
+            f"untuk memaksimalkan recovery, meski dampaknya tidak se-drastis profil lebih refraktori."
+        )
+    else:
+        st.success(
+            f"🟢 **Cuma {dl_resisten:.0f}% terkunci → sianidasi langsung relatif memadai**, "
+            f"pretreatment jadi opsional, bukan keharusan."
+        )
+    if dl_profile["silikat"] >= 15:
+        st.caption(
+            f"ℹ️ {dl_profile['silikat']:.0f}% terkunci silikat itu TIDAK banyak terbantu roasting/bioleaching "
+            f"— keduanya menyasar sulfida. Kalau fraksi ini besar, mungkin perlu pendekatan lain di luar 2 "
+            f"metode yang tersedia di sini."
+        )
 
     st.write("")
     left, right = st.columns([1, 1.3])
@@ -471,10 +495,10 @@ with tab_recovery:
         method = st.selectbox("Metode pretreatment", list(METHOD_KEYS.keys()), index=1,
                                label_visibility="collapsed")
         st.caption(
-            f"Pada profil di atas ({locked_frac:.0f}% terkunci): baseline "
-            f"{compute_base_recovery_pct('baseline', accessible_frac):.1f}% / Roasting "
-            f"{compute_base_recovery_pct('roasting', accessible_frac):.1f}% / Bioleaching "
-            f"{compute_base_recovery_pct('bioleaching', accessible_frac):.1f}%."
+            f"Pada profil di atas ({dl_resisten:.0f}% terkunci resisten): baseline "
+            f"{compute_base_recovery_pct('baseline', dl_profile):.1f}% / Roasting "
+            f"{compute_base_recovery_pct('roasting', dl_profile):.1f}% / Bioleaching "
+            f"{compute_base_recovery_pct('bioleaching', dl_profile):.1f}%."
         )
 
         st.write("")
@@ -497,7 +521,7 @@ with tab_recovery:
         )
 
         recovery_pct = compute_recovery_pct(method, fine_fraction, cyanide_dose, residence_time,
-                                             accessible_frac_pct=accessible_frac)
+                                             dl_profile=dl_profile)
         recovered_au = TOTAL_AU_KG * recovery_pct / 100
         recovered_ag = TOTAL_AG_KG * recovery_pct / 100
 
@@ -506,7 +530,7 @@ with tab_recovery:
         st.session_state.recovered_ag_kg = recovered_ag
 
         baseline_pct = compute_recovery_pct("Tanpa pretreatment (baseline)", 75, 0.5, 8,
-                                             accessible_frac_pct=accessible_frac)
+                                             dl_profile=dl_profile)
         st.write("")
         st.markdown(readout("Recovery Skenario Ini", f"{recovery_pct:.1f}%", "gold",
                              f"{recovery_pct - baseline_pct:+.1f} pp vs baseline tanpa pretreatment, "
@@ -523,26 +547,33 @@ with tab_recovery:
                                  f"dari {TOTAL_AG_KG:,.1f} kg terkandung"), unsafe_allow_html=True)
 
         st.write("")
+        st.markdown(
+            f'<div style="font-size:0.82rem;color:{PAPER_DIM};margin-bottom:6px;">'
+            f'Angka yang dipakai di Modul 3 (Business Case) = <b style="color:{ORE_GOLD};">'
+            f'{recovery_pct:.1f}%</b> (bar bertanda ⭐ di bawah). 3 bar lainnya cuma pembanding '
+            f'tetap dari proposal, BUKAN pilihan lain yang perlu dipilih.</div>',
+            unsafe_allow_html=True,
+        )
         vals = [
             compute_recovery_pct("Tanpa pretreatment (baseline)", 75, 0.5, 8),
             compute_recovery_pct("Roasting (oksidasi)", 75, 0.5, 8),
             compute_recovery_pct("Bioleaching", 75, 0.5, 8),
             recovery_pct,
         ]
+        labels = ["Baseline\n(acuan tetap)", "Roasting\n(acuan tetap)", "Bioleaching\n(acuan tetap)",
+                  f"⭐ Skenario Anda\n({method.split(' (')[0]})"]
+        colors = [LINE, SLATE_SILVER, MOSS, ORE_GOLD]
         fig = go.Figure(go.Bar(
-            x=["Baseline", "Roasting", "Bioleaching", "Skenario ini"],
-            y=vals,
-            marker_color=[LINE, SLATE_SILVER, MOSS, ORE_GOLD],
-            text=[f"{v:.0f}%" for v in vals],
-            textposition="outside",
-            textfont=dict(family=FONT_MONO, size=13, color=PAPER),
-            width=0.55,
+            x=labels, y=vals, marker_color=colors,
+            marker_line_width=[0, 0, 0, 2.5], marker_line_color=[STONE, STONE, STONE, PAPER],
+            text=[f"{v:.0f}%" for v in vals], textposition="outside",
+            textfont=dict(family=FONT_MONO, size=13, color=PAPER), width=0.55,
         ))
         fig.update_layout(yaxis=dict(range=[0, 100], gridcolor=CORE))
-        st.plotly_chart(chart_layout(fig, "Recovery vs Skenario Acuan Proposal"), use_container_width=True)
+        st.plotly_chart(chart_layout(fig, "3 titik acuan proposal vs skenario Anda"), use_container_width=True)
         st.caption(
-            "3 bar pertama pakai profil acuan tetap (12% accessible, sesuai proposal) — "
-            "\"Skenario ini\" pakai profil diagnostic leaching yang di-set di Tahap 0 di atas."
+            "3 bar acuan pakai profil default (12% accessible, sesuai proposal) — bar ⭐ pakai "
+            "profil diagnostic leaching yang di-set di Tahap 0 di atas, bisa beda dari acuan."
         )
 
     st.info(
@@ -623,37 +654,25 @@ with tab_biz:
 
 
 
-    with st.expander("📚 Dasar asumsi & referensi (opex, discount rate, dosis sianida, capex)"):
-        st.markdown(f"""
-Diringkas dari studi literatur (web search, Agustus 2026) — bukan data spesifik Pongkor, jadi tetap perlu
-divalidasi dengan mentor/vendor ANTAM. Kurs acuan: **Rp17.800/USD** (kurs tengah BI, 11 Agu 2026).
-
-**Dosis sianida pasca-roasting** — 0,82 kg/ton (roasting 2 tahap, konsentrat mikro-halus S/As tinggi);
-1,05 kg/ton (roasting + 18 jam sianidasi, ore pyrrhotite); ~2 kg/ton (oksidasi parsial 9-20%, recovery 90%).
-Tanpa pretreatment: 16-20 kg/ton — jauh lebih tinggi, ini alasan metalurgis kenapa pretreatment penting,
-bukan cuma soal recovery. *(ScienceDirect, paten USPTO — lihat app untuk detail)*
-
-**Opex roasting** — "hampir tanpa kecuali," studi & operator memperkirakan **biaya roasting $10-20/ton
-ore** (satu sumber menyebut $8/ton untuk rencana pabrik baru). Opex pengolahan emas umum: **$10-30/ton**
-tergantung skala. Placeholder proposal (Rp150.000/ton ≈ $8,4/ton) ada di BAWAH kedua rentang ini — dan itu
-BELUM termasuk biaya tambahan pretreatment roasting-nya. *(Paten USPTO soal roasting refractory gold; 911Metallurgist)*
-
-**Discount rate tambang** — rentang umum studi kelayakan 5-10%; rentang "commonly accepted" 8-12%; rata-rata
-100 proyek riil (basis data SEDAR) 7,18%. Panduan WACC per-yurisdiksi mengelompokkan Indonesia bareng
-Chile/Peru/Meksiko/Filipina, disarankan 9-10%. 10% yang dipakai di sini konsisten dengan itu.
-*(Mining Doc; MassMin2020; jurnal Mining Science & Technology Rusia; Selborne Research)*
-
-**Capex (order-of-magnitude, BUKAN estimasi teknik)** — pabrik skala kecil sederhana (gravity, negara
-berkembang) ~$1 juta; pabrik pengolahan tembaga skala kecil (500-1.000 tpd) $3-10 juta. SmartTailing-Au
-di skala ~1.765 ton/hari lewat sirkuit roasting (perlu scrubber/precipitator emisi, lebih kompleks dari
-gravity) kemungkinan besar perlu jauh di atas placeholder Rp50 M — tapi ini analogi kasar lintas-skala,
-BUKAN pengganti quote EPC/vendor. Ini tetap prioritas #1 untuk didapat dari mentor di sprint 13 Agustus.
-*(Zenith Crusher, Foshan ORO Mineral — analogi skala industri umum)*
-
-**Yang TIDAK bisa saya temukan dasarnya** — kemiringan (bukan arah) sensitivitas fraksi halus/dosis
-sianida/waktu tinggal terhadap recovery: ini butuh testwork spesifik sampel Pongkor, tidak ada di literatur
-publik manapun. Tetap ilustratif sampai ada data dari sprint.
+    with st.expander("📚 Dasar asumsi & referensi"):
+        st.caption(
+            "Diringkas dari studi literatur (Agustus 2026) — bukan data spesifik Pongkor, tetap perlu "
+            "divalidasi mentor/vendor ANTAM. Kurs acuan: Rp17.800/USD (kurs tengah BI, 11 Agu 2026)."
+        )
+        st.markdown("""
+| Parameter | Nilai dipakai | Benchmark literatur | Sumber |
+|---|---|---|---|
+| Dosis sianida pasca-roasting | 0,5 kg/ton | 0,8–2 kg/ton (tanpa pretreatment: 16-20 kg/ton) | ScienceDirect; paten USPTO |
+| Opex | Rp150.000/ton (≈USD 8,4) | USD 10-30/ton umum; +USD 10-20/ton khusus roasting | Paten USPTO roasting; 911Metallurgist |
+| Discount rate | 10% | 8-12% umum (rata-rata 100 proyek riil: 7,18%) | Mining Doc; MassMin2020; Selborne Research |
+| Capex | Rp50 M (placeholder) | Order-of-magnitude: USD 1-10 juta+ tergantung skala | Zenith Crusher; Foshan ORO *(analogi kasar, BUKAN quote EPC/vendor)* |
         """)
+        st.caption(
+            "⚠️ Opex & capex ada di BAWAH benchmark-nya — kemungkinan besar underestimate, bukan "
+            "overestimate. Yang TIDAK bisa ditemukan dasarnya: kemiringan (bukan arah) sensitivitas "
+            "fraksi halus/dosis sianida/waktu tinggal — butuh testwork sampel Pongkor spesifik."
+        )
+
 
 
     res = compute_business_case(
@@ -685,23 +704,40 @@ publik manapun. Tetap ilustratif sampai ada data dari sprint.
         st.markdown(readout("Payback Period", pb_val, "silver", pb_sub), unsafe_allow_html=True)
 
     st.write("")
-    fig2 = go.Figure(go.Waterfall(
-        orientation="v",
-        measure=["relative", "relative", "total", "relative", "total"],
-        x=["Revenue", "Opex", "Net cash flow", "Capex", "Net setelah capex"],
-        y=[res["revenue"], -res["opex_total"], 0, -capex, 0],
-        text=[rupiah(res["revenue"]), rupiah(-res["opex_total"]), rupiah(res["net_cash_flow"]),
-              rupiah(-capex), rupiah(res["net_cash_flow"] - capex)],
-        textposition="outside",
-        textfont=dict(family=FONT_MONO, size=12.5, color=PAPER),
-        connector={"line": {"color": LINE, "width": 1.5, "dash": "dot"}},
-        increasing={"marker": {"color": ORE_GOLD}},
-        decreasing={"marker": {"color": FAULT}},
-        totals={"marker": {"color": SLATE_SILVER}},
-        width=0.6,
-    ))
-    fig2.update_layout(yaxis=dict(showticklabels=False, gridcolor=CORE))
-    st.plotly_chart(chart_layout(fig2, "Alur Nilai — Revenue → Opex → Capex", height=380), use_container_width=True)
+    st.markdown('<div class="eyebrow">Alur Nilai</div>', unsafe_allow_html=True)
+    opex_pct = (res["opex_total"] / res["revenue"] * 100) if res["revenue"] > 0 else 0
+    capex_pct = (capex / res["net_cash_flow"] * 100) if res["net_cash_flow"] > 0 else 0
+
+    def flow_step(label, value, accent):
+        color = ACCENT.get(accent, ORE_GOLD)
+        return (f'<div style="flex:1;min-width:0;">'
+                f'<div class="readout-card" style="--accent:{color};text-align:center;">'
+                f'<div class="readout-label">{label}</div>'
+                f'<div class="readout-value" style="font-size:1.25rem;">{value}</div>'
+                f'</div></div>')
+
+    def flow_arrow(lines):
+        return (f'<div style="flex:0 0 auto;width:130px;display:flex;flex-direction:column;'
+                f'align-items:center;justify-content:center;padding:0 6px;">'
+                f'<div style="color:{FAULT};font-family:{FONT_MONO};font-size:0.72rem;'
+                f'text-align:center;line-height:1.35;">{lines}</div>'
+                f'<div style="color:{PAPER_DIM};font-size:1.3rem;">→</div></div>')
+
+    st.markdown(
+        '<div style="display:flex;align-items:center;gap:0;flex-wrap:nowrap;overflow-x:auto;">'
+        + flow_step("Revenue", rupiah(res["revenue"]), "gold")
+        + flow_arrow(f'− Opex<br><b>{rupiah(res["opex_total"])}</b><br>({opex_pct:.1f}% dari revenue)')
+        + flow_step("Net Cash Flow", rupiah(res["net_cash_flow"]), "silver")
+        + flow_arrow(f'− Capex<br><b>{rupiah(capex)}</b><br>({capex_pct:.2f}% dari net CF)')
+        + flow_step("Net Setelah Capex", rupiah(res["net_cash_flow"] - capex), "gold")
+        + '</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(
+        "Persentase kecil ini justru intinya: opex & capex jauh lebih kecil dari revenue, itu "
+        "kenapa net cash flow-nya tetap besar walau capex-nya masih placeholder — dan itu jugalah "
+        "yang bikin ROI kelihatan ekstrem (lihat peringatan di bawah)."
+    )
 
     if res["roi_pct"] > 1000:
         st.warning(
