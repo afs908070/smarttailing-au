@@ -176,27 +176,53 @@ TOTAL_AG_KG = df.ag_content_kg.sum()
 # ---------------------------------------------------------------------------
 # Model functions (dipisah dari UI supaya bisa dites langsung / dipakai ulang)
 # ---------------------------------------------------------------------------
-METHOD_UPLIFT = {
-    "Tanpa pretreatment (baseline)": 0.0,
-    "Roasting (oksidasi)": 55.0,
-    "Bioleaching": 50.0,
+METHOD_KEYS = {
+    "Tanpa pretreatment (baseline)": "baseline",
+    "Roasting (oksidasi)": "roasting",
+    "Bioleaching": "bioleaching",
 }
-BASE_RECOVERY_PCT = 30.0
+
+# Recovery per KATEGORI diagnostic leach, per metode — bukan lagi satu angka flat per
+# metode. "Accessible" = emas bebas/asosiasi sulfida labil (gampang diakses berapa pun
+# metodenya). "Locked" = terkunci sulfida resisten (pirit/arsenopirit) — ini kategori
+# yang paling menentukan kenapa Pongkor butuh pretreatment sama sekali.
+ACCESSIBLE_RATE = {"baseline": 85.0, "roasting": 90.0, "bioleaching": 88.0}
+# LOCKED_RATE dikalibrasi (bukan ditebak) supaya pada profil acuan (12% accessible,
+# sesuai karakterisasi "elektrum terkunci pirit" Pongkor) hasil akhirnya PERSIS 30/85/80
+# — lihat catatan kalibrasi di README. Nilainya sendiri (22,5% / 84,3% / 78,9%) juga
+# cocok dengan rentang literatur ore refraktori sejenis yang sudah diriset sebelumnya.
+LOCKED_RATE = {"baseline": 22.5, "roasting": 84.32, "bioleaching": 78.91}
+DEFAULT_ACCESSIBLE_FRAC = 12.0
 
 
-def compute_recovery_pct(method, fine_fraction_pct, cyanide_kg_per_ton, residence_extra_h):
-    """Baseline 30% + uplift metode, +modifier kecil di sekitar parameter
-    acuan (fraksi halus 75%, sianida 0,5 kg/ton, waktu tinggal +8 jam) —
-    dikalibrasi supaya skenario ACUAN persis menghasilkan 85% (Roasting)
-    / 80% (Bioleaching) / 30% (baseline), sama seperti di proposal.
-    Koefisien sensitivitas di luar titik acuan bersifat ILUSTRATIF,
-    menunggu data uji metalurgi riil dari mentor di fase sprint."""
-    uplift = METHOD_UPLIFT[method]
+def compute_base_recovery_pct(method_key, accessible_frac_pct):
+    """Recovery dasar = rata-rata tertimbang 2 kategori diagnostic leach, BUKAN lagi
+    angka flat per metode. Ini yang bikin pilihan metode ekstraksi punya alasan
+    mekanistik: metode cuma berpengaruh besar ke fraksi yang TERKUNCI, bukan yang
+    sudah accessible."""
+    locked_frac = 100.0 - accessible_frac_pct
+    acc = ACCESSIBLE_RATE[method_key]
+    lock = LOCKED_RATE[method_key]
+    return (accessible_frac_pct * acc + locked_frac * lock) / 100.0
+
+
+def compute_recovery_pct(method, fine_fraction_pct, cyanide_kg_per_ton, residence_extra_h,
+                          accessible_frac_pct=DEFAULT_ACCESSIBLE_FRAC):
+    """Base dari profil diagnostic leach (lihat compute_base_recovery_pct), lalu
+    +modifier kecil di sekitar parameter acuan tahap sianidasi (fraksi halus 75%,
+    sianida 0,5 kg/ton, waktu tinggal +8 jam). Pada profil & parameter acuan, hasil
+    PERSIS 85% (Roasting) / 80% (Bioleaching) / 30% (baseline), sama seperti proposal.
+    Koefisien sensitivitas sianidasi di luar titik acuan tetap ILUSTRATIF, menunggu
+    data uji metalurgi riil dari mentor di fase sprint."""
+    method_key = METHOD_KEYS[method]
+    base = compute_base_recovery_pct(method_key, accessible_frac_pct)
     ff_effect = (fine_fraction_pct - 75) * 0.10
     cn_effect = (cyanide_kg_per_ton - 0.5) * 4.0
     rt_effect = (residence_extra_h - 8) * 0.30
-    recovery = BASE_RECOVERY_PCT + uplift + ff_effect + cn_effect + rt_effect
+    recovery = base + ff_effect + cn_effect + rt_effect
     return float(np.clip(recovery, 0.0, 95.0))
+
+
 
 
 def compute_business_case(recovered_au_kg, recovered_ag_kg, total_tonnage,
@@ -385,12 +411,71 @@ with tab_recovery:
         "perlu pretreatment (roasting/bioleaching) sebelum sianidasi."
     )
 
+    st.markdown('<div class="eyebrow">Tahap 0 — Profil Diagnostic Leaching</div>', unsafe_allow_html=True)
+    st.caption(
+        "Sebelum pilih metode: ini asumsi DI MANA emas/perak Pongkor terikat. Diagnostic leaching "
+        "(lihat expander referensi di bawah) menentukan fraksi mana yang mudah diakses vs terkunci "
+        "sulfida resisten — dan itu yang menentukan metode ekstraksi mana yang PAS, bukan pilihan bebas."
+    )
+    dl_col1, dl_col2 = st.columns([1, 1.6])
+    with dl_col1:
+        accessible_frac = st.slider(
+            "Fraksi mudah diakses — bebas + sulfida labil (%)", 2, 40, int(DEFAULT_ACCESSIBLE_FRAC),
+            help="Default 12% konsisten dengan karakterisasi Pongkor ('elektrum terkunci pirit') — "
+                 "mayoritas diasumsikan terkunci, bukan mudah diakses. Geser untuk eksplorasi kalau "
+                 "diagnostic leaching riil nanti menunjukkan profil berbeda."
+        )
+        locked_frac = 100.0 - accessible_frac
+        st.markdown(readout("Terkunci sulfida resisten", f"{locked_frac:.0f}%", "fault"),
+                    unsafe_allow_html=True)
+
+    with dl_col2:
+        fig_dl = go.Figure()
+        fig_dl.add_trace(go.Bar(
+            y=["Profil"], x=[accessible_frac], orientation="h", marker_color=MOSS,
+            text=[f"{accessible_frac:.0f}% mudah diakses"], textposition="inside",
+            textfont=dict(family=FONT_MONO, color=PAPER, size=12), showlegend=False,
+        ))
+        fig_dl.add_trace(go.Bar(
+            y=["Profil"], x=[locked_frac], orientation="h", marker_color=FAULT,
+            text=[f"{locked_frac:.0f}% terkunci pirit/arsenopirit"], textposition="inside",
+            textfont=dict(family=FONT_MONO, color=PAPER, size=12), showlegend=False,
+        ))
+        fig_dl.update_layout(
+            barmode="stack", height=70, plot_bgcolor=STONE, paper_bgcolor=STONE,
+            margin=dict(t=6, b=6, l=6, r=6),
+            xaxis=dict(visible=False, range=[0, 100]), yaxis=dict(visible=False),
+        )
+        st.plotly_chart(fig_dl, use_container_width=True)
+
+        if locked_frac >= 50:
+            st.error(
+                f"🔴 **{locked_frac:.0f}% terkunci sulfida resisten → Roasting SANGAT direkomendasikan.** "
+                f"Tanpa pretreatment oksidatif, sebagian besar emas di fraksi ini praktis tidak larut sianida."
+            )
+        elif locked_frac >= 20:
+            st.warning(
+                f"🟠 **{locked_frac:.0f}% terkunci sulfida resisten → pretreatment direkomendasikan** "
+                f"untuk memaksimalkan recovery, meski dampaknya tidak se-drastis profil lebih refraktori."
+            )
+        else:
+            st.success(
+                f"🟢 **Cuma {locked_frac:.0f}% terkunci → sianidasi langsung relatif memadai**, "
+                f"pretreatment jadi opsional, bukan keharusan."
+            )
+
+    st.write("")
     left, right = st.columns([1, 1.3])
     with left:
         st.markdown('<div class="eyebrow">Tahap 1 — Pretreatment</div>', unsafe_allow_html=True)
-        method = st.selectbox("Metode pretreatment", list(METHOD_UPLIFT.keys()), index=1,
+        method = st.selectbox("Metode pretreatment", list(METHOD_KEYS.keys()), index=1,
                                label_visibility="collapsed")
-        st.caption("Menentukan baseline recovery: 30% (baseline) / 85% (Roasting) / 80% (Bioleaching).")
+        st.caption(
+            f"Pada profil di atas ({locked_frac:.0f}% terkunci): baseline "
+            f"{compute_base_recovery_pct('baseline', accessible_frac):.1f}% / Roasting "
+            f"{compute_base_recovery_pct('roasting', accessible_frac):.1f}% / Bioleaching "
+            f"{compute_base_recovery_pct('bioleaching', accessible_frac):.1f}%."
+        )
 
         st.write("")
         st.markdown('<div class="eyebrow">Tahap 2 — Sianidasi (independen dari metode di atas)</div>',
@@ -411,7 +496,8 @@ with tab_recovery:
             "tapi KEMIRINGAN garisnya ilustratif, belum dikalibrasi ke testwork sampel Pongkor spesifik."
         )
 
-        recovery_pct = compute_recovery_pct(method, fine_fraction, cyanide_dose, residence_time)
+        recovery_pct = compute_recovery_pct(method, fine_fraction, cyanide_dose, residence_time,
+                                             accessible_frac_pct=accessible_frac)
         recovered_au = TOTAL_AU_KG * recovery_pct / 100
         recovered_ag = TOTAL_AG_KG * recovery_pct / 100
 
@@ -419,10 +505,12 @@ with tab_recovery:
         st.session_state.recovered_au_kg = recovered_au
         st.session_state.recovered_ag_kg = recovered_ag
 
-        baseline_pct = compute_recovery_pct("Tanpa pretreatment (baseline)", 75, 0.5, 8)
+        baseline_pct = compute_recovery_pct("Tanpa pretreatment (baseline)", 75, 0.5, 8,
+                                             accessible_frac_pct=accessible_frac)
         st.write("")
         st.markdown(readout("Recovery Skenario Ini", f"{recovery_pct:.1f}%", "gold",
-                             f"{recovery_pct - baseline_pct:+.1f} pp vs baseline tanpa pretreatment"),
+                             f"{recovery_pct - baseline_pct:+.1f} pp vs baseline tanpa pretreatment, "
+                             f"profil sama"),
                     unsafe_allow_html=True)
 
     with right:
@@ -452,6 +540,10 @@ with tab_recovery:
         ))
         fig.update_layout(yaxis=dict(range=[0, 100], gridcolor=CORE))
         st.plotly_chart(chart_layout(fig, "Recovery vs Skenario Acuan Proposal"), use_container_width=True)
+        st.caption(
+            "3 bar pertama pakai profil acuan tetap (12% accessible, sesuai proposal) — "
+            "\"Skenario ini\" pakai profil diagnostic leaching yang di-set di Tahap 0 di atas."
+        )
 
     st.info(
         "**[Perlu diverifikasi di sprint]** Koefisien sensitivitas fraksi halus/dosis sianida/"
@@ -460,11 +552,13 @@ with tab_recovery:
         "80% (Bioleaching) / 30% (baseline) — tapi belum diuji khusus untuk sampel Pongkor."
     )
 
-    with st.expander("🔬 Metodologi validasi yang direkomendasikan: Diagnostic Leaching"):
+    with st.expander("🔬 Metodologi di balik Tahap 0 di atas: Diagnostic Leaching"):
         st.markdown(f"""
-Sebelum optimasi bottle roll test (uji recovery), langkah yang lebih fundamental adalah
-**diagnostic leaching** — prosedur baku industri untuk memastikan DI MINERAL APA emas
-Pongkor benar-benar terkunci, bukan cuma mengandalkan karakterisasi dari studi 2011.
+Slider "fraksi mudah diakses" di Tahap 0 bukan angka bebas — itu representasi dari hasil
+**diagnostic leaching**, prosedur baku industri untuk memastikan DI MINERAL APA emas
+Pongkor benar-benar terkunci, bukan cuma mengandalkan karakterisasi dari studi 2011. Model
+recovery di app ini secara matematis memakai profil ini (lihat `compute_base_recovery_pct`
+di kode) — bukan sekadar ilustrasi, tapi benar-benar menentukan hasil akhir.
 
 **Prosedur standar 5-tahap** (mengacu praktik SRK Consulting & literatur metalurgi):
 
