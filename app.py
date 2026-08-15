@@ -189,7 +189,7 @@ METHOD_KEYS = {
 DL_CATEGORIES = ["bebas", "sulfida_sedang", "silikat"]  # 3 yang di-input user; resisten = sisa
 DL_LABELS = {
     "bebas": "Bebas / gampang larut",
-    "sulfida_sedang": "Sulfida sedang (mis. pirotit)",
+    "sulfida_sedang": "Sulfida labil (mis. pirotit)",
     "silikat": "Terkunci silikat",
     "sulfida_resisten": "Terkunci sulfida resisten (pirit/arsenopirit)",
 }
@@ -460,16 +460,20 @@ with tab_recovery:
     st.markdown(
         f'<div style="display:flex;gap:18px;flex-wrap:wrap;font-size:0.78rem;color:{PAPER_DIM};margin-top:-8px;margin-bottom:10px;">'
         f'<span><span style="color:{MOSS};">●</span> Bebas {dl_profile["bebas"]:.0f}%</span>'
-        f'<span><span style="color:{AMBER};">●</span> Sulfida sedang {dl_profile["sulfida_sedang"]:.0f}%</span>'
+        f'<span><span style="color:{AMBER};">●</span> Sulfida labil {dl_profile["sulfida_sedang"]:.0f}%</span>'
         f'<span><span style="color:{FAULT};">●</span> Sulfida resisten {dl_resisten:.0f}%</span>'
         f'<span><span style="color:{SLATE_SILVER};">●</span> Silikat {dl_profile["silikat"]:.0f}%</span>'
         f'</div>', unsafe_allow_html=True,
     )
 
-    if dl_resisten >= 50:
+    if dl_resisten >= 60:
         st.error(
-            f"🔴 **{dl_resisten:.0f}% terkunci sulfida resisten → Roasting SANGAT direkomendasikan.** "
-            f"Tanpa pretreatment oksidatif, sebagian besar emas di fraksi ini praktis tidak larut sianida."
+            f"🔴 **{dl_resisten:.0f}% terkunci sulfida resisten — kasus ekstrem, pretreatment oksidatif "
+            f"wajib.** Dari 2 metode yang dimodelkan di sini, Roasting unggul dari Bioleaching untuk "
+            f"fraksi ini. **Catatan jujur:** untuk kasus se-ekstrem ini, literatur industri sering "
+            f"menyebut *Pressure Oxidation (POX)* sebagai opsi teknis terbaik — beberapa sumber melaporkan "
+            f"recovery ~10pp lebih tinggi dari roasting — tapi capex-nya juga lebih besar, dan POX belum "
+            f"dimodelkan di prototipe ini (lihat expander referensi)."
         )
     elif dl_resisten >= 20:
         st.warning(
@@ -547,33 +551,22 @@ with tab_recovery:
                                  f"dari {TOTAL_AG_KG:,.1f} kg terkandung"), unsafe_allow_html=True)
 
         st.write("")
+        method_color = {"baseline": LINE, "roasting": ORE_GOLD, "bioleaching": MOSS}[METHOD_KEYS[method]]
         st.markdown(
-            f'<div style="font-size:0.82rem;color:{PAPER_DIM};margin-bottom:6px;">'
-            f'Angka yang dipakai di Modul 3 (Business Case) = <b style="color:{ORE_GOLD};">'
-            f'{recovery_pct:.1f}%</b> (bar bertanda ⭐ di bawah). 3 bar lainnya cuma pembanding '
-            f'tetap dari proposal, BUKAN pilihan lain yang perlu dipilih.</div>',
+            f'<div style="font-size:0.78rem;color:{PAPER_DIM};margin-bottom:4px;">'
+            f'Recovery skenario Anda saat ini — angka ini yang dipakai di Modul 3</div>'
+            f'<div style="background:{CORE};border:1px solid {LINE};border-radius:5px;height:42px;'
+            f'position:relative;overflow:hidden;">'
+            f'<div style="background:{method_color};width:{min(recovery_pct,100):.1f}%;height:100%;'
+            f'transition:width 0.2s;"></div>'
+            f'<div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 14px;'
+            f'font-family:{FONT_MONO};font-weight:600;color:{PAPER};font-size:1rem;text-shadow:0 1px 3px {STONE};">'
+            f'{recovery_pct:.1f}% — {method}</div></div>',
             unsafe_allow_html=True,
         )
-        vals = [
-            compute_recovery_pct("Tanpa pretreatment (baseline)", 75, 0.5, 8),
-            compute_recovery_pct("Roasting (oksidasi)", 75, 0.5, 8),
-            compute_recovery_pct("Bioleaching", 75, 0.5, 8),
-            recovery_pct,
-        ]
-        labels = ["Baseline\n(acuan tetap)", "Roasting\n(acuan tetap)", "Bioleaching\n(acuan tetap)",
-                  f"⭐ Skenario Anda\n({method.split(' (')[0]})"]
-        colors = [LINE, SLATE_SILVER, MOSS, ORE_GOLD]
-        fig = go.Figure(go.Bar(
-            x=labels, y=vals, marker_color=colors,
-            marker_line_width=[0, 0, 0, 2.5], marker_line_color=[STONE, STONE, STONE, PAPER],
-            text=[f"{v:.0f}%" for v in vals], textposition="outside",
-            textfont=dict(family=FONT_MONO, size=13, color=PAPER), width=0.55,
-        ))
-        fig.update_layout(yaxis=dict(range=[0, 100], gridcolor=CORE))
-        st.plotly_chart(chart_layout(fig, "3 titik acuan proposal vs skenario Anda"), use_container_width=True)
         st.caption(
-            "3 bar acuan pakai profil default (12% accessible, sesuai proposal) — bar ⭐ pakai "
-            "profil diagnostic leaching yang di-set di Tahap 0 di atas, bisa beda dari acuan."
+            "Bar ini cuma untuk skenario yang sedang Anda pakai — perbandingan ke baseline/metode "
+            "lain sudah ada di angka \"± pp vs baseline\" di kartu sebelah kiri."
         )
 
     st.info(
@@ -666,11 +659,14 @@ with tab_biz:
 | Opex | Rp150.000/ton (≈USD 8,4) | USD 10-30/ton umum; +USD 10-20/ton khusus roasting | Paten USPTO roasting; 911Metallurgist |
 | Discount rate | 10% | 8-12% umum (rata-rata 100 proyek riil: 7,18%) | Mining Doc; MassMin2020; Selborne Research |
 | Capex | Rp50 M (placeholder) | Order-of-magnitude: USD 1-10 juta+ tergantung skala | Zenith Crusher; Foshan ORO *(analogi kasar, BUKAN quote EPC/vendor)* |
+| *Metode terbaik kasus ekstrem* | *Roasting (dimodelkan)* | *POX dilaporkan ~10pp lebih tinggi dari roasting di kasus refraktori berat — TIDAK dimodelkan di app ini* | Wikipedia; Prominer; ZJH Minerals |
         """)
         st.caption(
-            "⚠️ Opex & capex ada di BAWAH benchmark-nya — kemungkinan besar underestimate, bukan "
-            "overestimate. Yang TIDAK bisa ditemukan dasarnya: kemiringan (bukan arah) sensitivitas "
-            "fraksi halus/dosis sianida/waktu tinggal — butuh testwork sampel Pongkor spesifik."
+            "⚠️ Dosis sianida, opex, & capex SEMUA ada di BAWAH benchmark literaturnya — pola yang "
+            "konsisten (bukan kebetulan): asumsi proposal cenderung ke sisi optimis/hemat, bukan "
+            "berlebihan. Discount rate 10% ada DI DALAM rentang wajarnya, tidak dianggap bias ke arah manapun. "
+            "Yang TIDAK bisa ditemukan dasarnya: kemiringan (bukan arah) sensitivitas fraksi halus/dosis "
+            "sianida/waktu tinggal — butuh testwork sampel Pongkor spesifik."
         )
 
 
@@ -707,36 +703,25 @@ with tab_biz:
     st.markdown('<div class="eyebrow">Alur Nilai</div>', unsafe_allow_html=True)
     opex_pct = (res["opex_total"] / res["revenue"] * 100) if res["revenue"] > 0 else 0
     capex_pct = (capex / res["net_cash_flow"] * 100) if res["net_cash_flow"] > 0 else 0
+    net_final = res["net_cash_flow"] - capex
 
-    def flow_step(label, value, accent):
-        color = ACCENT.get(accent, ORE_GOLD)
-        return (f'<div style="flex:1;min-width:0;">'
-                f'<div class="readout-card" style="--accent:{color};text-align:center;">'
-                f'<div class="readout-label">{label}</div>'
-                f'<div class="readout-value" style="font-size:1.25rem;">{value}</div>'
-                f'</div></div>')
-
-    def flow_arrow(lines):
-        return (f'<div style="flex:0 0 auto;width:130px;display:flex;flex-direction:column;'
-                f'align-items:center;justify-content:center;padding:0 6px;">'
-                f'<div style="color:{FAULT};font-family:{FONT_MONO};font-size:0.72rem;'
-                f'text-align:center;line-height:1.35;">{lines}</div>'
-                f'<div style="color:{PAPER_DIM};font-size:1.3rem;">→</div></div>')
-
-    st.markdown(
-        '<div style="display:flex;align-items:center;gap:0;flex-wrap:nowrap;overflow-x:auto;">'
-        + flow_step("Revenue", rupiah(res["revenue"]), "gold")
-        + flow_arrow(f'− Opex<br><b>{rupiah(res["opex_total"])}</b><br>({opex_pct:.1f}% dari revenue)')
-        + flow_step("Net Cash Flow", rupiah(res["net_cash_flow"]), "silver")
-        + flow_arrow(f'− Capex<br><b>{rupiah(capex)}</b><br>({capex_pct:.2f}% dari net CF)')
-        + flow_step("Net Setelah Capex", rupiah(res["net_cash_flow"] - capex), "gold")
-        + '</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown(f"""
+<table style="width:100%;border-collapse:collapse;font-family:{FONT_MONO};font-size:0.98rem;">
+<tr><td style="padding:7px 4px;color:{PAPER_DIM};">Revenue</td>
+    <td style="padding:7px 4px;text-align:right;color:{PAPER};font-weight:600;">{rupiah(res['revenue'])}</td></tr>
+<tr><td style="padding:7px 4px;color:{FAULT};">− Opex</td>
+    <td style="padding:7px 4px;text-align:right;color:{FAULT};">{rupiah(res['opex_total'])} <span style="color:{PAPER_DIM};font-size:0.85rem;">({opex_pct:.1f}%)</span></td></tr>
+<tr style="border-top:1px solid {LINE};"><td style="padding:7px 4px;color:{PAPER};">= Net Cash Flow</td>
+    <td style="padding:7px 4px;text-align:right;color:{SLATE_SILVER};font-weight:600;">{rupiah(res['net_cash_flow'])}</td></tr>
+<tr><td style="padding:7px 4px;color:{FAULT};">− Capex</td>
+    <td style="padding:7px 4px;text-align:right;color:{FAULT};">{rupiah(capex)} <span style="color:{PAPER_DIM};font-size:0.85rem;">({capex_pct:.2f}%)</span></td></tr>
+<tr style="border-top:2px solid {ORE_GOLD};"><td style="padding:9px 4px;color:{PAPER};font-weight:700;">= Net Setelah Capex</td>
+    <td style="padding:9px 4px;text-align:right;color:{ORE_GOLD};font-weight:700;font-size:1.12rem;">{rupiah(net_final)}</td></tr>
+</table>
+    """, unsafe_allow_html=True)
     st.caption(
-        "Persentase kecil ini justru intinya: opex & capex jauh lebih kecil dari revenue, itu "
-        "kenapa net cash flow-nya tetap besar walau capex-nya masih placeholder — dan itu jugalah "
-        "yang bikin ROI kelihatan ekstrem (lihat peringatan di bawah)."
+        f"Opex cuma {opex_pct:.1f}% dari revenue, capex cuma {capex_pct:.2f}% dari net cash flow — "
+        f"persentase sekecil itu yang bikin ROI kelihatan ekstrem (lihat peringatan di bawah)."
     )
 
     if res["roi_pct"] > 1000:
