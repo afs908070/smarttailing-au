@@ -50,8 +50,35 @@ st.markdown(f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
 
+/* --- FORCE dark palette regardless of OS/browser light-mode or Streamlit's own
+   theme toggle. config.toml alone isn't reliable across all environments (e.g. some
+   deploy targets, or a user's Settings>Theme override) — this is the real safety net.
+   Scoped to Streamlit's OWN native chrome (labels/captions/headers/containers), NOT
+   to [data-testid="stMarkdownContainer"] broadly, so it doesn't clobber the specific
+   inline accent colors used throughout this file (readout cards, alert boxes, etc.) */
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+[data-testid="stMain"], [data-testid="stBottomBlockContainer"], [data-testid="stToolbar"],
+.main, section.main {{
+    background-color: {STONE} !important;
+    color: {PAPER} !important;
+}}
+[data-testid="stWidgetLabel"] p, [data-testid="stWidgetLabel"] label,
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p,
+[data-testid="stMetricLabel"], [data-testid="stMetricValue"], [data-testid="stMetricDelta"],
+[data-testid="stExpander"] summary, [data-testid="stExpander"] p,
+[data-testid="stExpander"] span, [data-testid="stTickBarMin"], [data-testid="stTickBarMax"],
+[data-testid="stSliderTickBarMin"], [data-testid="stSliderTickBarMax"],
+h1, h2, h3, h4, h5, h6, .stSelectbox label, .stSlider label, .stNumberInput label,
+[data-baseweb="select"] div, [data-baseweb="input"] input, [data-baseweb="tab"] p {{
+    color: {PAPER} !important;
+}}
+[data-testid="stExpander"] {{ background-color: {CORE} !important; border: 1px solid {LINE} !important; }}
+@media (prefers-color-scheme: light) {{
+    html, body, .stApp, [data-testid="stAppViewContainer"] {{ background-color: {STONE} !important; color: {PAPER} !important; }}
+}}
+/* --- end forced dark palette --- */
+
 html, body, [class*="css"] {{ font-family: {FONT_SANS}; }}
-.stApp {{ background-color: {STONE}; }}
 
 .eyebrow {{
     font-family: {FONT_MONO}; font-size: 0.7rem; letter-spacing: 0.12em;
@@ -552,21 +579,19 @@ with tab_recovery:
 
         st.write("")
         method_color = {"baseline": LINE, "roasting": ORE_GOLD, "bioleaching": MOSS}[METHOD_KEYS[method]]
-        st.markdown(
-            f'<div style="font-size:0.78rem;color:{PAPER_DIM};margin-bottom:4px;">'
-            f'Recovery skenario Anda saat ini — angka ini yang dipakai di Modul 3</div>'
-            f'<div style="background:{CORE};border:1px solid {LINE};border-radius:5px;height:42px;'
-            f'position:relative;overflow:hidden;">'
-            f'<div style="background:{method_color};width:{min(recovery_pct,100):.1f}%;height:100%;'
-            f'transition:width 0.2s;"></div>'
-            f'<div style="position:absolute;inset:0;display:flex;align-items:center;padding:0 14px;'
-            f'font-family:{FONT_MONO};font-weight:600;color:{PAPER};font-size:1rem;text-shadow:0 1px 3px {STONE};">'
-            f'{recovery_pct:.1f}% — {method}</div></div>',
-            unsafe_allow_html=True,
-        )
+        vcol, _spacer = st.columns([1, 1])
+        with vcol:
+            fig_rec = go.Figure(go.Bar(
+                x=["Skenario Anda"], y=[recovery_pct], marker_color=method_color,
+                text=[f"{recovery_pct:.1f}%"], textposition="outside",
+                textfont=dict(family=FONT_MONO, size=15, color=PAPER), width=0.5,
+            ))
+            fig_rec.update_layout(yaxis=dict(range=[0, 100], gridcolor=CORE))
+            st.plotly_chart(chart_layout(fig_rec, method.split(" (")[0], height=220),
+                            use_container_width=True)
         st.caption(
-            "Bar ini cuma untuk skenario yang sedang Anda pakai — perbandingan ke baseline/metode "
-            "lain sudah ada di angka \"± pp vs baseline\" di kartu sebelah kiri."
+            "Cuma skenario yang sedang Anda pakai — perbandingan ke baseline/metode lain "
+            "sudah ada di angka \"± pp vs baseline\" di kartu sebelah kiri."
         )
 
     st.info(
