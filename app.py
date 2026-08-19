@@ -37,7 +37,7 @@ PAPER = "#EDE6D8"       # teks utama — putih hangat spt kertas survei
 PAPER_DIM = "#A39B8C"   # teks sekunder/caption
 MOSS = "#6B8E5A"        # risiko Low
 AMBER = "#DB7F17"       # risiko Medium
-FAULT = "#B5433A"       # risiko High
+FAULT = "#DC6659"       # risiko High — dinaikkan dari #B5433A, versi lama gagal WCAG AA (3.28:1)
 
 ACCENT = {"gold": ORE_GOLD, "silver": SLATE_SILVER, "moss": MOSS,
           "amber": AMBER, "fault": FAULT, "paper": PAPER}
@@ -294,6 +294,9 @@ if "recovery_pct" not in st.session_state:
     st.session_state.recovery_pct = compute_recovery_pct("Roasting (oksidasi)", 75.0, 0.5, 8.0)
     st.session_state.recovered_au_kg = TOTAL_AU_KG * st.session_state.recovery_pct / 100
     st.session_state.recovered_ag_kg = TOTAL_AG_KG * st.session_state.recovery_pct / 100
+if "backfill_pct" not in st.session_state:
+    st.session_state.backfill_pct = 25.0
+    st.session_state.ton_backfill = TOTAL_TONNAGE * 25.0 / 100
 
 # ---------------------------------------------------------------------------
 # Header
@@ -326,17 +329,20 @@ tab_gis, tab_recovery, tab_biz = st.tabs(
 with tab_gis:
     st.write("")
     section_header(
-        "Modul 1", "Peta Zona TSF & Panel Peringatan Dini",
-        "Lokasi pusat (area KP Eksploitasi UBPE Pongkor, Kec. Nanggung, Kab. Bogor) bersumber dari "
-        "data publik. Sebaran 12 zona & bacaan sensor di bawah <b>sintetis</b> untuk demo — menunggu "
-        "koordinat & data pemantauan riil dari ANTAM."
+        "Modul 1", "Peta Dam Cikaret & Panel Peringatan Dini",
+        "<b>[Koreksi]</b> TSF Pongkor adalah SATU fasilitas — \"Dam Utama Cikaret\" (Winarno dkk. 2019) "
+        "— bukan beberapa zona tersebar di seluruh area konsesi seperti versi sebelumnya. Titik pusat "
+        "di bawah masih perkiraan dari pusat area konsesi (data publik); 12 titik & bacaan sensor "
+        "tetap <b>sintetis</b> untuk demo, sekarang direpresentasikan sebagai titik pemantauan DALAM "
+        "satu fasilitas (radius ~450m), bukan zona/fasilitas terpisah — menunggu koordinat presisi "
+        "Cikaret dan data pemantauan riil dari ANTAM."
     )
 
     map_col, panel_col = st.columns([2, 1])
 
     with map_col:
         center_lat, center_lon = df.latitude.mean(), df.longitude.mean()
-        m = folium.Map(location=[center_lat, center_lon], zoom_start=14, tiles="CartoDB dark_matter")
+        m = folium.Map(location=[center_lat, center_lon], zoom_start=16, tiles="CartoDB dark_matter")
         for _, row in df.iterrows():
             folium.CircleMarker(
                 location=[row.latitude, row.longitude],
@@ -399,42 +405,162 @@ with tab_gis:
             with col:
                 st.markdown(readout(cat, str(int(counts.get(cat, 0))), accent), unsafe_allow_html=True)
 
-    with st.expander("Lihat tabel lengkap 12 zona"):
+    with st.expander("Lihat tabel lengkap 12 titik pemantauan"):
         st.dataframe(df, hide_index=True, use_container_width=True)
 
-    with st.expander("🏔️ Masalah kapasitas TSF — dan kenapa reprocessing SAJA tidak cukup"):
-        st.markdown(f"""
-ANTAM menghadapi keterbatasan kapasitas TSF — ruang penyimpanan tailing yang makin sempit
-seiring operasi berlanjut. Penting untuk jujur soal apa yang bisa dan tidak bisa dijawab
-reprocessing untuk masalah ini.
+    st.write("")
+    st.markdown('<div class="eyebrow">Masalah Kapasitas TSF — Solusi</div>', unsafe_allow_html=True)
+    st.caption(
+        "Ini masukan utama mentor di sprint: masalah ANTAM bukan cuma nilai ekonomi tailing yang "
+        "belum termanfaatkan, tapi kapasitas TSF yang makin terbatas. Bagian ini jawabannya."
+    )
 
-**Koreksi yang perlu disampaikan dengan jujur:** reprocessing tailing untuk ambil Au/Ag
-**TIDAK signifikan mengurangi volume tailing**. Logam yang diambil (±76 ton Au+Ag dari
-3,22 juta ton material) itu cuma ±0,002% dari total massa — hampir semua massa yang
-diproses akan tetap jadi tailing lagi setelahnya. Kalau dipresentasikan seolah
+    st.markdown(f"""
+**Koreksi jujur dulu:** reprocessing untuk ambil Au/Ag **TIDAK signifikan mengurangi volume
+tailing** — logam yang diambil (±76 ton dari 3,22 juta ton material) cuma ±0,002% dari total
+massa. Hampir semua massa yang diproses tetap jadi residu. Kalau dipresentasikan seolah
 reprocessing = tailing berkurang drastis, itu klaim yang gampang dipatahkan juri teknis.
 
-**Solusi yang benar-benar mengurangi VOLUME/FOOTPRINT:** teknologi **dry stacking /
-filtered tailings** — tailing disaring untuk buang sebagian besar kandungan air (jadi
-"cake" padat, bukan slurry basah), lalu ditumpuk sebagai material padat, bukan disimpan
-di kolam TSF konvensional. Industri melaporkan **pengurangan footprint TSF hingga ~50%**
-dengan pendekatan ini, sudah diadopsi luas (banyak operasi Chile & Peru, didukung standar
-ICMM/GISTM) — bukan teknologi eksperimental.
+**Temuan kunci (baru, hasil penelusuran lebih lanjut):** ANTAM Pongkor **sudah mengoperasikan
+Total Tailing Backfill System** — tailing yang sudah didetoksifikasi (sianida diturunkan ke
+bawah 0,5 ppm) dicampur semen dan dipompa kembali ke void bawah tanah bekas tambang (metode
+cut-and-fill). Ini bukan wacana, sudah berjalan sejak lama, dan dilaporkan konsisten di sumber
+2018 maupun 2026. Bahkan backfill ini **wajib secara struktural** untuk metode cut-and-fill —
+menopang dinding & lantai kerja sebelum level di atasnya bisa ditambang.
 
-**Bagaimana ini nyambung ke SmartTailing-Au:** dua manfaat bisa digabung dalam satu
-roadmap — (1) proses tailing lama untuk ambil nilai Au/Ag-nya (yang sudah dibangun di
-Modul 2 & 3), LALU (2) residu hasil proses di-dry-stack alih-alih dikembalikan ke TSF
-basah konvensional. Ini FASE PENGEMBANGAN LANJUTAN yang belum dibangun kalkulatornya di
-prototipe ini (butuh data footprint TSF riil Pongkor yang belum tim miliki) — tapi ini
-jawaban yang jujur dan lebih kuat untuk pertanyaan "bagaimana mengurangi tailing secara
-signifikan", dibanding mengklaim reprocessing saja sudah cukup.
+**[Update] Ketemu angka split operasional yang lebih konkret** (Mongabay 2016, mengutip
+manajemen ANTAM): tailing HASIL PENGOLAHAN SAAT INI dibagi **60% ke lubang tambang (backfill)
+dan 40% ke Dam Cikaret (permukaan)**. Ini bukan lagi soal "apakah ada backfill", tapi
+konfirmasi bahwa backfill sudah jadi jalur MAYORITAS untuk tailing operasional — bukan
+sekadar praktik sampingan. Tetap belum menjawab pertanyaan slack capacity untuk tailing LAMA
+(baris di bawah), tapi ini konteks kuat bahwa sistemnya sudah matang & terbukti jalan besar.
 
-**Kalimat siap pakai:** *"Reprocessing untuk nilai ekonomi dan pengurangan volume TSF itu
-dua masalah yang berbeda — reprocessing sendiri tidak banyak mengurangi volume karena
-massa yang diambil sangat kecil dibanding total tailing. Solusi volume yang sudah terbukti
-di industri adalah dry-stacking/filtered tailings, yang bisa dikombinasikan dengan alur
-reprocessing kami sebagai tahap lanjutan — proses residunya jadi bentuk kering-padat,
-bukan dikembalikan sebagai slurry."*
+**Ini mengubah rekomendasi kami:** dibanding mengusulkan dry-stacking (infrastruktur BARU, capex
+baru, dan — sudah dijelaskan di atas — butuh studi geoteknik ekstra untuk iklim tropis), jalur
+yang jauh lebih murah dan rendah-risiko adalah: **alirkan sebagian residu tailing LAMA (hasil
+reprocessing SmartTailing-Au) ke sistem backfill yang SUDAH ADA**, bukan bangun fasilitas baru
+dari nol. ANTAM sudah punya paste plant, sistem pemompaan, dan proses pencampuran semen —
+tinggal soal kapasitas & penjadwalan, bukan infrastruktur baru.
+
+**Yang jujur belum kami ketahui (pertanyaan tepat untuk mentor):** rasio 60/40 di atas itu untuk
+tailing OPERASIONAL saat ini — apakah ada "slack" kapasitas void bawah tanah DI LUAR itu,
+khusus untuk tailing LAMA yang sudah menumpuk di Dam Cikaret? Void baru tercipta seiring
+penambangan berjalan, tapi kami tidak tahu apakah lajunya lebih cepat dari kebutuhan 60% yang
+sudah berjalan (ada slack, bisa nampung tailing lama juga) atau sudah pas terpakai (perlu
+penjadwalan khusus, mis. diprioritaskan menjelang akhir tambang saat
+produksi ore melambat tapi void masih tersedia).
+    """)
+
+    st.markdown('<div class="eyebrow">Pertumbuhan Tailing — Historis & Proyeksi</div>', unsafe_allow_html=True)
+    st.caption(
+        "Menjawab: seberapa cepat TSF terisi, dan seberapa besar lagi sampai akhir umur tambang? "
+        "Garis solid = interpolasi linear dari 2 titik acuan proposal (2011 & 2026, keduanya riil/"
+        "terverifikasi) — BUKAN data tahunan asli, karena kami tidak punya tonase tahunan granular. "
+        "Garis putus-putus = proyeksi dengan laju yang sama ke depan."
+    )
+
+    RATE_PER_YEAR = (TOTAL_TONNAGE - 1_460_000) / (2026 - 2011)  # ton/tahun, dari 2 titik acuan proposal
+    years_hist = list(range(2011, 2027))
+    cum_hist = [1_460_000 + RATE_PER_YEAR * (y - 2011) for y in years_hist]
+    years_fc = list(range(2026, 2032))
+    cum_fc = [TOTAL_TONNAGE + RATE_PER_YEAR * (y - 2026) for y in years_fc]
+
+    fig_tsf = go.Figure()
+    fig_tsf.add_trace(go.Scatter(
+        x=years_hist, y=cum_hist, mode="lines+markers", name="Historis (interpolasi)",
+        line=dict(color=ORE_GOLD, width=3), marker=dict(size=6),
+    ))
+    fig_tsf.add_trace(go.Scatter(
+        x=years_fc, y=cum_fc, mode="lines+markers", name="Proyeksi",
+        line=dict(color=ORE_GOLD, width=3, dash="dot"), marker=dict(size=6, symbol="circle-open"),
+    ))
+    # Marker acuan nyata
+    fig_tsf.add_trace(go.Scatter(
+        x=[2011, 2026], y=[1_460_000, TOTAL_TONNAGE], mode="markers", name="Titik acuan riil",
+        marker=dict(size=11, color=SLATE_SILVER, line=dict(width=2, color=PAPER)), showlegend=False,
+    ))
+    # Rentang ketidakpastian umur tambang 2030 (MIND ID) vs 2031+ (GM Pongkor, Okt 2025)
+    fig_tsf.add_vrect(x0=2030, x1=2031, fillcolor=FAULT, opacity=0.12, line_width=0)
+    fig_tsf.add_annotation(x=2030.5, y=max(cum_fc)*1.04, text="akhir IUP: 2030–2031+",
+                            showarrow=False, font=dict(family=FONT_MONO, size=10, color=FAULT))
+    fig_tsf.update_layout(
+        xaxis=dict(showgrid=False, tickfont=dict(family=FONT_SANS, size=11), dtick=2),
+        yaxis=dict(gridcolor=CORE, tickformat=",.0f", ticksuffix=" ton"),
+        legend=dict(orientation="h", y=-0.18, font=dict(family=FONT_SANS, size=11)),
+    )
+    st.plotly_chart(chart_layout(fig_tsf, "Kumulatif Tailing Tersimpan (ton)", height=340),
+                    use_container_width=True)
+    st.markdown(
+        f"Proyeksi total sampai **2030**: **{cum_fc[2030-2026]:,.0f} ton** · sampai **2031**: "
+        f"**{cum_fc[2031-2026]:,.0f} ton** *(dengan asumsi laju konstan {RATE_PER_YEAR:,.0f} ton/tahun — "
+        f"lihat catatan di bawah soal kenapa laju riil kemungkinan TIDAK konstan)*"
+    )
+    with st.expander("Kenapa garis ini linear, dan apa yang sebenarnya kami tahu soal produksi tahunan"):
+        st.markdown(f"""
+Kami TIDAK punya data tonase tailing tahunan granular Pongkor — cuma 2 titik acuan (2011 riil,
+2026 estimasi) dari proposal. Interpolasi linear di atas itu asumsi paling sederhana yang bisa
+dipertanggungjawabkan dari 2 titik itu, BUKAN klaim bahwa laju penambangan benar-benar konstan
+setiap tahun.
+
+**Data riil yang kami temukan (produksi EMAS tahunan, bukan tonase tailing — beda satuan, tapi
+konteks yang relevan):** produksi emas ANTAM (gabungan Pongkor + Cibaliung) menurun dari 2.562 kg
+(2013) ke 1.957 kg (2018), lalu relatif stabil di kisaran 1.670–1.960 kg (2019-2021). GM Pongkor
+sendiri (Oktober 2025) menyebut produksi Pongkor saat ini "sekitar 1 ton/tahun." Pola menurun-lalu-
+stabil ini konsisten dengan tren kadar bijih menurun yang disebut proposal — TAPI karena tonase
+bijih diproses bisa naik walau kg emas turun (kalau kadar makin rendah, butuh lebih banyak ton
+bijih untuk hasil emas yang sama), kami TIDAK bisa langsung mengonversi angka produksi emas ini
+jadi tonase tailing tahunan tanpa asumsi tambahan yang tidak bisa kami verifikasi. Itu kenapa
+grafik di atas tetap pakai interpolasi linear sederhana, bukan kurva yang mengikuti pola produksi
+emas ini secara langsung — lebih jujur mengaku sederhana daripada pura-pura presisi.
+
+**Sumber:** Databoks/Katadata (produksi emas 2013-2021); PERHAPI, wawancara GM Pongkor Nilus
+Rahmat (Oktober 2025, MediaMIND) — juga sumber kutipan "lebih dari 2031" untuk umur tambang.
+        """)
+
+    st.markdown('<div class="eyebrow">Eksplorasi Skenario — ilustratif</div>', unsafe_allow_html=True)
+    backfill_pct = st.slider(
+        "Asumsi % residu tailing lama yang bisa dialirkan ke backfill bawah tanah existing (%)",
+        0, 100, 25,
+        help="Kapasitas riil BELUM diketahui — ini murni eksplorasi 'bagaimana kalau'. Default 25% "
+             "sengaja konservatif mengingat backfill saat ini kemungkinan sudah banyak terpakai untuk "
+             "tailing operasional. Geser untuk lihat dampaknya kalau asumsinya beda."
+    )
+    ton_backfill = TOTAL_TONNAGE * backfill_pct / 100
+    ton_permukaan = TOTAL_TONNAGE - ton_backfill
+    st.session_state.backfill_pct = backfill_pct
+    st.session_state.ton_backfill = ton_backfill
+    bc1, bc2 = st.columns(2)
+    with bc1:
+        st.markdown(readout("Ke Backfill Bawah Tanah", f"{ton_backfill:,.0f} ton", "moss",
+                             "Tidak butuh penyimpanan permukaan sama sekali"), unsafe_allow_html=True)
+    with bc2:
+        st.markdown(readout("Masih Butuh Permukaan", f"{ton_permukaan:,.0f} ton", "amber",
+                             "Kandidat untuk dry-stacking (dgn studi geoteknik) — lihat catatan tropis di atas"),
+                    unsafe_allow_html=True)
+    st.caption(
+        "Kombinasi realistis: backfill bawah tanah untuk porsi yang muat (memakai infrastruktur "
+        "existing, risiko & capex rendah), dry-stacking untuk sisanya (infrastruktur baru, perlu "
+        "studi geoteknik tropis). Dua-duanya lebih baik dari status quo (semua kembali ke TSF basah)."
+    )
+
+    st.markdown('<div class="eyebrow">Manfaat Tambahan</div>', unsafe_allow_html=True)
+    st.caption(
+        "Filtered tailings (baik untuk backfill maupun dry-stack) juga dilaporkan memperbaiki "
+        "recovery logam & sianida sisa dari cairan yang tersaring — potensi manfaat ganda di luar "
+        "pengurangan volume, belum dihitung di prototipe ini."
+    )
+
+    with st.expander("Kalimat siap pakai & sumber"):
+        st.markdown(f"""
+**Kalimat siap pakai:** *"Reprocessing untuk nilai ekonomi dan pengurangan volume TSF itu dua
+masalah berbeda — reprocessing sendiri tidak banyak mengurangi volume. Tapi ANTAM sudah punya
+Total Tailing Backfill System yang beroperasi — kami usulkan mengalirkan sebagian residu tailing
+LAMA ke situ, memakai infrastruktur yang sudah ada, bukan membangun fasilitas baru. Sisanya, kalau
+ada, jadi kandidat dry-stacking dengan studi geoteknik khusus untuk iklim tropis."*
+
+**Sumber:** ZonaSultra (2018) & KabarTambang (2026) — Total Tailing Backfill System Pongkor;
+IAGI/jurnal geoteknik ITB — metode cut-and-fill Pongkor; McKenna/ACG Paste conference,
+Hatch — dry-stacking di iklim tropis (New Caledonia, Brasil).
         """)
 
 # ---------------------------------------------------------------------------
@@ -579,19 +705,32 @@ with tab_recovery:
 
         st.write("")
         method_color = {"baseline": LINE, "roasting": ORE_GOLD, "bioleaching": MOSS}[METHOD_KEYS[method]]
-        vcol, _spacer = st.columns([1, 1])
-        with vcol:
-            fig_rec = go.Figure(go.Bar(
-                x=["Skenario Anda"], y=[recovery_pct], marker_color=method_color,
-                text=[f"{recovery_pct:.1f}%"], textposition="outside",
-                textfont=dict(family=FONT_MONO, size=15, color=PAPER), width=0.5,
-            ))
-            fig_rec.update_layout(yaxis=dict(range=[0, 100], gridcolor=CORE))
-            st.plotly_chart(chart_layout(fig_rec, method.split(" (")[0], height=220),
-                            use_container_width=True)
+        fig_rec = go.Figure(go.Indicator(
+            mode="gauge+number",
+            value=recovery_pct,
+            number={"suffix": "%", "font": {"family": FONT_MONO, "size": 46, "color": PAPER}},
+            title={"text": method.upper(), "font": {"family": FONT_MONO, "size": 13, "color": PAPER_DIM}},
+            gauge={
+                "axis": {"range": [0, 100], "tickcolor": PAPER_DIM,
+                         "tickfont": {"family": FONT_MONO, "size": 10, "color": PAPER_DIM}},
+                "bar": {"color": method_color, "thickness": 0.75},
+                "bgcolor": CORE, "borderwidth": 1, "bordercolor": LINE,
+                "steps": [
+                    {"range": [0, 50], "color": "rgba(181,67,58,0.18)"},
+                    {"range": [50, 80], "color": "rgba(219,127,23,0.18)"},
+                    {"range": [80, 100], "color": "rgba(107,142,90,0.18)"},
+                ],
+            },
+        ))
+        fig_rec.update_layout(
+            paper_bgcolor=STONE, font=dict(family=FONT_SANS, color=PAPER),
+            height=260, margin=dict(t=55, b=15, l=35, r=35),
+        )
+        st.plotly_chart(fig_rec, use_container_width=True)
         st.caption(
             "Cuma skenario yang sedang Anda pakai — perbandingan ke baseline/metode lain "
-            "sudah ada di angka \"± pp vs baseline\" di kartu sebelah kiri."
+            "sudah ada di angka \"± pp vs baseline\" di kartu sebelah kiri. Zona merah/kuning/hijau "
+            "di gauge menandai <50% / 50-80% / >80% sebagai konteks kasar, bukan ambang resmi."
         )
 
     st.info(
@@ -685,21 +824,62 @@ with tab_biz:
 | Discount rate | 10% | 8-12% umum (rata-rata 100 proyek riil: 7,18%) | Mining Doc; MassMin2020; Selborne Research |
 | Capex | Rp50 M (placeholder) | Order-of-magnitude: USD 1-10 juta+ tergantung skala | Zenith Crusher; Foshan ORO *(analogi kasar, BUKAN quote EPC/vendor)* |
 | *Metode terbaik kasus ekstrem* | *Roasting (dimodelkan)* | *POX dilaporkan ~10pp lebih tinggi dari roasting di kasus refraktori berat — TIDAK dimodelkan di app ini* | Wikipedia; Prominer; ZJH Minerals |
+| *Biaya backfill (opsional, di bawah)* | *Rp200rb/ton (asumsi kasar)* | *Binder/semen s.d. 70% biaya backfill; backfill 10-30% opex tambang total; capex paste plant besar USD 30-50 juta* | Engineer Live; AMIX Systems; Sika/Geomechanics.io |
         """)
         st.caption(
             "⚠️ Dosis sianida, opex, & capex SEMUA ada di BAWAH benchmark literaturnya — pola yang "
             "konsisten (bukan kebetulan): asumsi proposal cenderung ke sisi optimis/hemat, bukan "
             "berlebihan. Discount rate 10% ada DI DALAM rentang wajarnya, tidak dianggap bias ke arah manapun. "
-            "Yang TIDAK bisa ditemukan dasarnya: kemiringan (bukan arah) sensitivitas fraksi halus/dosis "
-            "sianida/waktu tinggal — butuh testwork sampel Pongkor spesifik."
+            "Biaya backfill (baris terakhir) TIDAK punya sitasi 'Rp/ton' langsung — diturunkan kasar dari "
+            "rasio biaya, bukan angka yang dikutip langsung, jadi paling tidak pasti dari semua parameter di "
+            "atas. Yang TIDAK bisa ditemukan dasarnya sama sekali: kemiringan (bukan arah) sensitivitas "
+            "fraksi halus/dosis sianida/waktu tinggal — butuh testwork sampel Pongkor spesifik."
         )
 
-
+    st.markdown('<div class="eyebrow">Integrasi Backfill Bawah Tanah (opsional — fitur baru)</div>',
+                unsafe_allow_html=True)
+    include_backfill = st.checkbox(
+        "Sertakan biaya backfill bawah tanah dalam perhitungan",
+        value=False,
+        help="Kalau TIDAK dicentang, angka di bawah persis konsisten dengan proposal yang sudah "
+             "disubmit. Kalau dicentang, ini fitur BARU (hasil integrasi solusi TSF Modul 1) yang "
+             "menambah biaya backfill sebagai opex tambahan untuk porsi tailing yang dialirkan "
+             "ke backfill — TIDAK ada di proposal asli."
+    )
+    backfill_cost_total = 0.0
+    if include_backfill:
+        bfc1, bfc2 = st.columns(2)
+        with bfc1:
+            st.markdown(readout("Ton ke Backfill", f"{st.session_state.ton_backfill:,.0f} ton", "moss",
+                                 f"Dari slider {st.session_state.backfill_pct:.0f}% di Modul 1"),
+                        unsafe_allow_html=True)
+        with bfc2:
+            backfill_cost_per_ton = st.number_input(
+                "Asumsi biaya backfill (Rp/ton)", value=200_000, step=10_000, min_value=0,
+                help="Estimasi KASAR — didominasi biaya semen/binder. TIDAK ada sitasi 'Rp/ton' "
+                     "langsung, ini diturunkan dari rasio biaya (lihat expander referensi di atas). "
+                     "Paling perlu diganti dengan angka riil dari mentor/tim procurement ANTAM "
+                     "dibanding parameter lain di modul ini."
+            )
+        backfill_cost_total = st.session_state.ton_backfill * backfill_cost_per_ton
+        st.caption(
+            f"+ {rupiah(backfill_cost_total)} ditambahkan ke opex total di bawah. Catatan: capex paste "
+            f"plant TIDAK ditambahkan di sini — ANTAM sudah mengoperasikan sistem ini, jadi diasumsikan "
+            f"capex baru minimal KECUALI ternyata butuh ekspansi kapasitas (pertanyaan terbuka untuk mentor)."
+        )
 
     res = compute_business_case(
         st.session_state.recovered_au_kg, st.session_state.recovered_ag_kg, TOTAL_TONNAGE,
         gold_price, silver_price, capex, opex_per_ton, discount_rate, project_years,
     )
+    if include_backfill:
+        res["opex_total"] += backfill_cost_total
+        res["net_cash_flow"] -= backfill_cost_total
+        res["roi_pct"] = (res["net_cash_flow"] / capex) * 100 if capex > 0 else float("inf")
+        res["annual_cf"] = res["net_cash_flow"] / project_years if project_years > 0 else res["net_cash_flow"]
+        r_rate = discount_rate / 100
+        res["npv"] = -capex + sum(res["annual_cf"] / ((1 + r_rate) ** t) for t in range(1, int(project_years) + 1))
+        res["payback_years"] = capex / res["annual_cf"] if res["annual_cf"] > 0 else float("inf")
 
     st.write("")
     r1, r2, r3, r4 = st.columns(4)
@@ -747,6 +927,7 @@ with tab_biz:
     st.caption(
         f"Opex cuma {opex_pct:.1f}% dari revenue, capex cuma {capex_pct:.2f}% dari net cash flow — "
         f"persentase sekecil itu yang bikin ROI kelihatan ekstrem (lihat peringatan di bawah)."
+        + (f" *(Opex di atas sudah termasuk +{rupiah(backfill_cost_total)} biaya backfill.)*" if include_backfill else "")
     )
 
     if res["roi_pct"] > 1000:
